@@ -1,0 +1,76 @@
+Penguin 使い方ガイド（インストールから起動まで）
+2026年12月1日 · @syota
+Penguinとは
+Penguinは、ルータなどの組み込みLinuxファームウェアを仮想環境で動かし、操作したり挙動を観察したりするためのツールです（rehosting/penguin）。セキュリティ解析向けで、ネットワーク検証用のルータエミュレータではありません。
+項目
+内容
+再現できる
+CPUアーキテクチャ（MIPS・ARMなど）、ファームウェア内のプログラム（Web管理画面、telnetd、各種デーモン）
+再現できない
+メーカー純正カーネル（Penguin側のカーネルに差し替え）、Wi-Fi・スイッチチップなどの周辺ハードウェア
+得意なこと
+特定の1台を設定ファイルで調整しながら、確実に動かして深く解析する
+苦手なこと
+複数のルータをつないだネットワーク構成の検証（その用途ならcontainerlabなど）
+事前準備
+Dockerが動くLinuxマシンを1台用意します。Penguin本体はDockerコンテナ（rehosting/penguin）として動き、手元には penguin というラッパーコマンドを入れるだけです。
+• Linux（x86_64のPCやVMで十分です）
+• Docker（docker run hello-world が通る状態にしておく）
+• 解析したいファームウェアファイル（メーカーのサイトから入手した .bin など）
+• 余裕のあるCPUとメモリ（QEMUでCPUごとエミュレートするため）
+インストール
+コマンド2つで完了します。
+1.  Dockerイメージを取得する
+docker pull rehosting/penguin
+2.  penguin コマンドをインストールする（どちらか片方を実行）
+# システム全体に入れる（sudoが必要）
+docker run rehosting/penguin penguin_install | sudo sh
+
+# 自分のユーザーだけに入れる
+docker run rehosting/penguin penguin_install.local | sh
+このとき、ファームウェアを展開する fw2tar も一緒に入ります。古いバージョンから更新するときは、もう一度インストールスクリプトを実行してください。
+使い方の流れ
+ファームウェアをtarに変換し、設定ファイルを作って起動する、の3ステップです。以下は your_fw.bin を動かす例です。
+1.  ファームウェアをtarに変換する
+fw2tar your_fw.bin
+your_fw.rootfs.tar.gz ができます。中身はファイルの権限と所有者を保ったルートファイルシステムです。
+2.  設定ファイルを自動生成する
+penguin init your_fw.rootfs.tar.gz --output projects/your_fw
+projects/your_fw/config.yaml ができます。CPUアーキテクチャもこのとき自動で判定されます。
+3.  起動する
+penguin run projects/your_fw/config.yaml --output projects/your_fw/results/0
+--output を省くと、結果は projects/your_fw/results/ の下に連番で保存されます。同じ保存先に上書きしたいときは --force を付けます。
+起動後の操作
+起動中は、別のターミナルからシェル操作とサービスへの接続ができます。
+• シェルに入る：実行中の画面に telnet ... というコマンドが表示されます。それを別のターミナルにコピーして実行すると、ルータ内のrootシェルに入れます。
+• Web管理画面などにつなぐ：Penguin VPNがホストからの接続をゲストに転送します。接続できるサービスとその宛先は、実行中の出力に表示されます。
+• ログを見る：起動時のコンソール出力は results/<番号>/console.log に保存されます。動作がおかしいときはまずここを確認します。
+• 複数台を同時に動かす：ターミナルを分けて penguin run を実行し、--output を別々にします。公式には明記されていないので、動作は自分で確かめてください。
+うまく動かないとき
+そのまま起動しないファームウェアも多く、config.yaml を直して再実行するのが基本の進め方です。
+1.  console.log を見て、どこで止まっているか、何が見つからないと言っているかを確認する
+2.  config.yaml を修正する（足りないデバイスファイルや設定値を与える、など）
+3.  結果の番号を変えて penguin run をもう一度実行する（results/1、results/2…）
+4.  動くまで1〜3を繰り返す
+具体的な直し方はリポジトリの docs/playbook.md、進め方の例は docs/workflow.md にあります。過去の事例は rehosting/examples、ハンズオンで学ぶなら pwn.collegeのrehosting dojo が便利です。
+コマンド早見表
+やりたいこと
+コマンド
+イメージ取得
+docker pull rehosting/penguin
+penguin導入
+docker run rehosting/penguin penguin_install | sudo sh
+ファームウェアをtar化
+fw2tar your_fw.bin
+設定ファイル生成
+penguin init your_fw.rootfs.tar.gz --output projects/your_fw
+起動
+penguin run projects/your_fw/config.yaml --output projects/your_fw/results/0
+上書きして再起動
+上の起動コマンドに --force を付ける
+シェルに入る
+実行中に表示される telnet ... を別のターミナルで実行
+参考
+• rehosting/penguin（GitHub）
+• Target-Centric Firmware Rehosting with Penguin（NDSS BAR 2025論文）
+• pwn.college rehosting dojo
